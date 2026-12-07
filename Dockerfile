@@ -1,6 +1,6 @@
 # Alpine: small and patched quickly. The Debian images carried ~500 CVEs that Debian marks as
 # minor or won't fix; this base scans clean.
-FROM alpine:3.24
+FROM alpine:3.25
 
 # upgrade: pick up security fixes released since the base image was built.
 # git-daemon provides git-http-backend; findutils provides `find -quit` for start.sh; jq parses
