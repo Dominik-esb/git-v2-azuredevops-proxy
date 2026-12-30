@@ -52,6 +52,14 @@ spec:
               value: {{ .Values.syncInterval | quote }}
             - name: GIT_PROXY_AUTH
               value: {{ .Values.proxyAuth | quote }}
+            {{- with .Values.allowedCidrs }}
+            - name: ALLOWED_CIDRS
+              value: {{ join " " . | quote }}
+            {{- end }}
+            {{- with .Values.trustedProxies }}
+            - name: TRUSTED_PROXIES
+              value: {{ join " " . | quote }}
+            {{- end }}
             - name: STATUS_PAGE
               value: {{ ternary "on" "off" .Values.statusPage.enabled | quote }}
             - name: SYNC_PARALLEL

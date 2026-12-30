@@ -19,6 +19,10 @@ docker build -t git-proxy:test .
 
 # Run the end-to-end smoke test (needs Docker and git; no Azure DevOps account required)
 tests/smoke.sh git-proxy:test
+
+# Discovery and IP allowlist tests
+tests/discovery.sh git-proxy:test
+tests/access.sh git-proxy:test
 ```
 
 The smoke test runs the image against a local bare repository standing in for Azure DevOps and

@@ -13,6 +13,12 @@ GIT_PROXY_AUTH="${GIT_PROXY_AUTH:-basic}"
 # or global (one for everything; set GIT_PROXY_TOKEN to supply it, e.g. from a Kubernetes Secret).
 GIT_PROXY_TOKEN_SCOPE="${GIT_PROXY_TOKEN_SCOPE:-repo}"
 GIT_PROXY_USER="${GIT_PROXY_USER:-git}"
+# Addresses that may use the git endpoints and the status page: IPv4/IPv6 addresses or CIDR ranges,
+# comma- or space-separated. Empty: every address. /health always answers, for probes.
+ALLOWED_CIDRS="${ALLOWED_CIDRS:-}"
+# Reverse proxies (ingress, gateway) whose X-Forwarded-For header is believed, same syntax. Behind
+# one, ALLOWED_CIDRS would otherwise only ever see the reverse proxy's own address.
+TRUSTED_PROXIES="${TRUSTED_PROXIES:-}"
 HTTP_PORT="${HTTP_PORT:-8080}"
 HTTPS_PORT="${HTTPS_PORT:-8443}"
 # on (default): read-only status page at / - repo names and sync/push times, no URLs or secrets.
@@ -251,7 +257,7 @@ case "$GIT_PROXY_AUTH" in
         GIT_AUTH_DIRECTIVES=''
         echo "[init] WARNING: GIT_PROXY_AUTH=none - anyone who can reach this proxy can clone, push" \
              "and delete branches in Azure DevOps as the proxy's identity. Restrict access to it," \
-             "e.g. with the NetworkPolicy in k8s/components/network-policy." >&2
+             "e.g. with ALLOWED_CIDRS or the NetworkPolicy in k8s/components/network-policy." >&2
         ;;
     *) echo "[init] ERROR: GIT_PROXY_AUTH must be basic or none" >&2; exit 1 ;;
 esac
@@ -260,8 +266,44 @@ case "$STATUS_PAGE" in
     off) STATUS_LOCATIONS='' ;;
     *) echo "[init] ERROR: STATUS_PAGE must be on or off" >&2; exit 1 ;;
 esac
-export GIT_AUTH_DIRECTIVES HTTP_PORT HTTPS_PORT STATUS_LOCATIONS
-envsubst '${GIT_HTTP_BACKEND} ${GIT_AUTH_DIRECTIVES} ${HTTP_PORT} ${HTTPS_PORT} ${STATUS_LOCATIONS}' \
+
+# Prints one "<directive> <address>;" per entry of $2, the value of the variable named $1. Fails on
+# anything that is not an address or CIDR range: a typo must not leave the proxy open, and the value
+# ends up in nginx.conf.
+cidr_directives() {
+    octet='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+    ipv4="$octet(\\.$octet){3}(/(3[0-2]|[12]?[0-9]))?"
+    ipv6='[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*(/(12[0-8]|1[01][0-9]|[1-9]?[0-9]))?'
+    entries=$(printf '%s' "$2" | tr -s ', \t\r\n' '\n\n\n\n\n' | sed '/^$/d')
+    if [ -z "$entries" ]; then
+        echo "[init] ERROR: $1 is set but contains no address" >&2
+        return 1
+    fi
+    bad=$(printf '%s\n' "$entries" | grep -Evx "$ipv4|$ipv6" | head -1) || true
+    if [ -n "$bad" ]; then
+        echo "[init] ERROR: $1: '$bad' is not an IP address or CIDR range (e.g. 10.0.0.0/8 or 2001:db8::/32)" >&2
+        return 1
+    fi
+    printf '%s\n' "$entries" | sed "s|.*|    $3 &;|"
+}
+ACCESS_DIRECTIVES=""
+if [ -n "$TRUSTED_PROXIES" ]; then
+    trusted=$(cidr_directives TRUSTED_PROXIES "$TRUSTED_PROXIES" set_real_ip_from)
+    # recursive: the client is the last address in the header that is not a trusted proxy, so an
+    # entry the client added itself is never used.
+    ACCESS_DIRECTIVES="$trusted
+    real_ip_header X-Forwarded-For;
+    real_ip_recursive on;
+"
+fi
+if [ -n "$ALLOWED_CIDRS" ]; then
+    allowed=$(cidr_directives ALLOWED_CIDRS "$ALLOWED_CIDRS" allow)
+    ACCESS_DIRECTIVES="$ACCESS_DIRECTIVES$allowed
+    deny all;"
+    echo "[init] access limited to: $(printf '%s' "$allowed" | sed 's/^ *allow //; s/;$//' | tr '\n' ' ')"
+fi
+export GIT_AUTH_DIRECTIVES HTTP_PORT HTTPS_PORT STATUS_LOCATIONS ACCESS_DIRECTIVES
+envsubst '${GIT_HTTP_BACKEND} ${GIT_AUTH_DIRECTIVES} ${HTTP_PORT} ${HTTPS_PORT} ${STATUS_LOCATIONS} ${ACCESS_DIRECTIVES}' \
     < /etc/nginx/nginx.conf.template \
     > /tmp/nginx/nginx.conf
 
@@ -280,6 +322,12 @@ if [ ! -f "$TLS_DIR/tls.crt" ] || [ ! -f "$TLS_DIR/tls.key" ]; then
     echo "[init] To use a real cert, mount tls.crt + tls.key to $TLS_DIR"
 else
     echo "[init] TLS cert found at $TLS_DIR"
+fi
+
+# Report a bad configuration now rather than after the first clones, which can take minutes.
+if ! nginx -t -q -e /dev/stderr -c /tmp/nginx/nginx.conf; then
+    echo "[init] ERROR: nginx rejected the configuration, see the message above" >&2
+    exit 1
 fi
 
 # ── Git global config ─────────────────────────────────────────────────────────

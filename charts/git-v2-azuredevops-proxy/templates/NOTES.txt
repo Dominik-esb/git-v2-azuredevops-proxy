@@ -34,9 +34,17 @@ Access ({{ .Values.proxyToken.scope }} token{{ if ne .Values.proxyToken.scope "g
 WARNING: proxyAuth=none - anyone who can reach this Service can push to Azure DevOps as the
 proxy's identity.{{ if not .Values.networkPolicy.enabled }} Enable networkPolicy to restrict who can reach it.{{ end }}
 {{- end }}
+{{- with .Values.allowedCidrs }}
+
+Access is limited to: {{ join ", " . }}
+{{- if and (or $.Values.ingress.enabled $.Values.gateway.httpRoute.enabled $.Values.gateway.listenerSet.enabled) (not $.Values.trustedProxies) }}
+WARNING: trustedProxies is empty, so allowedCidrs is checked against the address of your ingress
+controller or gateway, not the client's.
+{{- end }}
+{{- end }}
 {{- if .Values.statusPage.enabled }}
 
-Status page:
+Status page{{ if .Values.allowedCidrs }} (port-forward connects from 127.0.0.1, which has to be in allowedCidrs){{ end }}:
   kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "git-proxy.fullname" . }} 8080:{{ .Values.service.port }}
   then open http://localhost:8080/
 {{- end }}

@@ -29,12 +29,17 @@ http {
     fastcgi_read_timeout 600;
     fastcgi_send_timeout 600;
 
+    # Client addresses (ALLOWED_CIDRS, TRUSTED_PROXIES). Applies to every location that does not set
+    # its own allow/deny rules. Empty: every address is allowed.
+${ACCESS_DIRECTIVES}
+
     # ── HTTP ──────────────────────────────────────────────────────────────────
     server {
         listen ${HTTP_PORT};
         server_name _;
 
         location = /health {
+            allow all;
             return 200 "ok\n";
             add_header Content-Type text/plain;
         }
@@ -72,6 +77,7 @@ http {
         ssl_session_timeout 10m;
 
         location = /health {
+            allow all;
             return 200 "ok\n";
             add_header Content-Type text/plain;
         }

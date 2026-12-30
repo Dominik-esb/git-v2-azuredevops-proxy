@@ -40,6 +40,16 @@ syncParallel: 4
 #       proxy's identity. Only use it together with networkPolicy.enabled.
 proxyAuth: basic
 
+# -- Only these client addresses may use the git endpoints and the status page: IPv4/IPv6
+# addresses or CIDR ranges, e.g. ["10.0.0.0/8"]. Empty: every address. Applies on top of proxyAuth;
+# /health stays open for the probes. In-cluster clients connect from their pod IP, so include the
+# pod CIDR if Grafana runs in the cluster.
+allowedCidrs: []
+# -- Reverse proxies whose X-Forwarded-For header is believed: the pod addresses of your ingress
+# controller or gateway. Needed for allowedCidrs to see the real client behind ingress or gateway.
+# List only the reverse proxies: anyone at these addresses can claim any client address.
+trustedProxies: []
+
 # Which token opens which repository (proxyAuth: basic).
 proxyToken:
   # -- repo: one token per repository (user = repo path). project: one per Azure DevOps project
@@ -106,6 +116,9 @@ service:
   port: 80
   # -- Service port for HTTPS (self-signed unless tls.existingSecret is set).
   httpsPort: 8443
+  # -- LoadBalancer and NodePort: Local keeps the client's address, which allowedCidrs needs. The
+  # Kubernetes default, Cluster, may replace it with a node address.
+  externalTrafficPolicy: ""
   annotations: {}
 
 ingress:
