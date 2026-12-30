@@ -1,0 +1,11 @@
+repos:
+  - https://dev.azure.com/example/project/_git/dashboards
+upstream:
+  auth: pat
+  pat:
+    value: not-a-real-pat
+allowedCidrs: ["10.0.0.0/8", "2001:db8::/32"]
+trustedProxies: ["10.244.0.0/16"]
+service:
+  type: LoadBalancer
+  externalTrafficPolicy: Local

@@ -146,6 +146,29 @@ token (user name = repository name), printed to the pod log. `proxyAuth: none` t
 anyone who can reach the Service can then push to Azure DevOps as the proxy's identity, so only
 use it with `networkPolicy.enabled: true`, which by default only admits Grafana pods.
 
+**IP allowlist:** `allowedCidrs` limits the git endpoints and the status page to the listed
+addresses, in addition to the access tokens. Everyone else gets a 403; `/health` stays open for the
+probes.
+
+```yaml
+allowedCidrs:
+  - 10.0.0.0/8          # company network - and the pod CIDR, if Grafana runs in the cluster
+  - 2001:db8::/32
+trustedProxies:         # only behind an ingress or gateway: the addresses of its pods
+  - 10.244.7.0/24
+```
+
+The proxy has to see the client's address for this to work:
+
+- **Ingress or Gateway API:** connections come from the ingress controller or gateway. List its
+  addresses in `trustedProxies`, and the client is taken from `X-Forwarded-For` instead. Keep that
+  list narrow: anyone at those addresses can claim to be any client.
+- **`service.type: LoadBalancer` or `NodePort`:** set `service.externalTrafficPolicy: Local`;
+  otherwise Kubernetes may replace the client's address with a node's.
+- **`kubectl port-forward`** connects from `127.0.0.1`; add it if you use port-forward.
+
+`networkPolicy` is separate and applies first: a client has to be admitted by both.
+
 ## Values
 
 | Key | Default | Description |
@@ -163,6 +186,8 @@ use it with `networkPolicy.enabled: true`, which by default only admits Grafana 
 | `proxyToken.user` | `git` | User name for the `global` scope |
 | `proxyToken.value` / `.existingSecret` / `.existingSecretKey` | `""` / `""` / `GIT_PROXY_TOKEN` | Token for the `global` scope; generated when empty |
 | `proxyAuth` | `basic` | `basic` or `none` (see Security) |
+| `allowedCidrs` | `[]` | Client addresses or CIDR ranges that may use the proxy; empty: all (see Security) |
+| `trustedProxies` | `[]` | Reverse proxies whose `X-Forwarded-For` header is believed |
 | `statusPage.enabled` | `true` | Read-only status page at `/` |
 | `upstream.auth` | `pat` | `pat`, `entraWorkloadIdentity` or `entraClientSecret` |
 | `upstream.pat.value` / `.existingSecret` / `.existingSecretKey` | `""` / `""` / `AZURE_PAT` | PAT, or a Secret holding it |
@@ -173,6 +198,7 @@ use it with `networkPolicy.enabled: true`, which by default only admits Grafana 
 | `image.repository` / `.tag` / `.pullPolicy` | `dominikesb/git-v2-azuredevops-proxy` / appVersion / `IfNotPresent` | Image |
 | `serviceAccount.create` / `.name` / `.annotations` | `true` / `""` / `{}` | Service account |
 | `service.type` / `.port` / `.httpsPort` | `ClusterIP` / `80` / `8443` | Service |
+| `service.externalTrafficPolicy` | `""` | `Local` keeps the client's address with `LoadBalancer` / `NodePort` |
 | `gateway.httpRoute.*` | disabled | HTTPRoute: `parentRefs`, `hostnames`, `timeouts`, `annotations` |
 | `gateway.listenerSet.*` | disabled | ListenerSet: `parentRef`, `listeners`, `annotations` |
 | `ingress.*` | disabled | Ingress: `className`, `annotations`, `hosts`, `tls` |
