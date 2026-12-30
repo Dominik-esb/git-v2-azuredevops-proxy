@@ -26,6 +26,7 @@ git client (v2)  ──▶  git-v2-azuredevops-proxy  ──▶  Azure DevOps (v
 - **Access tokens** per repository, per project, or one for everything (from a Kubernetes Secret)
 - **Built for many repositories** — parallel syncs, branch-limited mirrors, and repositories that go away are archived after a grace period instead of deleted
 - **Azure DevOps authentication** with a PAT, or with Microsoft Entra (workload identity or client secret) — no PAT to rotate
+- **IP allowlist** — limit access to CIDR ranges, also behind an ingress or gateway
 - **HTTP and HTTPS**, with an auto-generated self-signed certificate or your own
 - **Status page** — a read-only page at `/` with the live data flow, a searchable repository list, and what discovery skipped and why
 - **Helm chart** on ghcr.io — Gateway API (HTTPRoute, ListenerSet) and Ingress, Pod Security `restricted`
@@ -172,6 +173,8 @@ reasons only — no URLs, tokens or repository content — and need no login. Se
 | `MIRROR_TAGS` | `true` | Mirror tags |
 | `SYNC_PARALLEL` | `4` | Repositories fetched at the same time |
 | `GIT_PROXY_AUTH` | `basic` | `basic`: access tokens (see `GIT_PROXY_TOKEN_SCOPE`), printed to the log. `none`: no authentication on the git endpoints — anyone who can reach the proxy can then **push** to Azure DevOps as its identity, so only use it behind a NetworkPolicy (see [`k8s/components/network-policy`](k8s/components/network-policy)) |
+| `ALLOWED_CIDRS` | — | Only these client addresses may use the git endpoints and the status page: IPv4/IPv6 addresses or CIDR ranges, comma- or space-separated. Empty: every address — see [IP allowlist](#ip-allowlist) |
+| `TRUSTED_PROXIES` | — | Reverse proxies whose `X-Forwarded-For` header is believed, same syntax |
 | `UPSTREAM_AUTH` | `auto` | `auto`: Entra when its variables are complete, otherwise PAT. Set `pat` or `entra` to choose explicitly — recommended on AKS, where the workload identity webhook injects the `AZURE_*` variables into any labelled pod |
 | `AZURE_CLIENT_ID` | — | Entra: client ID of the app registration or managed identity |
 | `AZURE_TENANT_ID` | — | Entra: tenant ID |
@@ -270,8 +273,30 @@ The Kubernetes examples meet Pod Security `restricted` (`runAsNonRoot`, all capa
 
 nginx, fcgiwrap and the entrypoint share that one user, so the web server can read the proxy's
 credentials (the per-repository access tokens, a PAT or the Entra access token). Limit who can
-reach the proxy — e.g. with [`k8s/components/network-policy`](k8s/components/network-policy) —
-and keep the volume private.
+reach the proxy — e.g. with an [IP allowlist](#ip-allowlist) or
+[`k8s/components/network-policy`](k8s/components/network-policy) — and keep the volume private.
+
+### IP allowlist
+
+`ALLOWED_CIDRS` limits who can clone, push and see the status page, in addition to the access
+tokens:
+
+```bash
+-e ALLOWED_CIDRS="10.0.0.0/8, 192.168.1.20, 2001:db8::/32"
+```
+
+Everyone else gets a 403. `/health` always answers, so probes and load balancers keep working. An
+entry that is not an address or CIDR range stops the container at startup with an error.
+
+The proxy has to see the client's own address:
+
+- **Behind a reverse proxy** (ingress, gateway, load balancer) every connection comes from that
+  proxy. Set `TRUSTED_PROXIES` to its addresses, and the client is taken from `X-Forwarded-For`
+  instead. List only the reverse proxies: anyone at those addresses can claim to be any client.
+  The header is ignored from everyone else.
+- **Docker Desktop and rootless Docker** can replace the client's address with the Docker network's
+  gateway. The access log (`docker logs`) shows the address the proxy sees.
+- **Kubernetes:** see the [chart README](charts/git-v2-azuredevops-proxy/README.md#security).
 
 > [!WARNING]
 > **Upgrading from 1.x:** 2.0 listens on **8080** instead of 80, and a `/repos` volume written by
