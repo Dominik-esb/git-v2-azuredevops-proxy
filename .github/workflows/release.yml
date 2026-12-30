@@ -44,6 +44,9 @@ jobs:
       - name: Discovery test
         run: tests/discovery.sh git-proxy:test
 
+      - name: IP allowlist test
+        run: tests/access.sh git-proxy:test
+
   publish:
     name: Publish to Docker Hub
     needs: test
