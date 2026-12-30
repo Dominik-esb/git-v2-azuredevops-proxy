@@ -4,6 +4,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Let a new release settle before adopting it; does not delay security updates.
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]
@@ -12,9 +15,15 @@ updates:
     labels: [dependencies, ci]
 
   - package-ecosystem: docker
-    directory: /
+    # The Dockerfile, and the proxy's own image in the kustomize base.
+    directories:
+      - /
+      - /k8s/base
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+      exclude: ["dominikesb/git-v2-azuredevops-proxy"]
     commit-message:
       prefix: build
     labels: [dependencies]

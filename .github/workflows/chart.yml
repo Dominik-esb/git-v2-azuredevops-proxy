@@ -15,7 +15,7 @@ concurrency:
 
 env:
   CHART: charts/git-v2-azuredevops-proxy
-  GATEWAY_API_VERSION: v1.6.3
+  GATEWAY_API_VERSION: v1.7.1
 
 jobs:
   lint:
